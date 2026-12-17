@@ -1,4 +1,5 @@
 @import "@fontsource/outfit";
+@import "@fontsource/outfit/latin-600.css";
 @import "tailwindcss";
 
 @theme {
@@ -8,4 +9,12 @@
   --color-brand-soft: #f5edfd;
   --color-brand-mist: #faf7fe;
   --color-brand-line: #e3d2f6;
+  --color-ink: #271d3e;
+  --color-muted: #59536b;
+  --color-teal: #08796f;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-brand-deep);
+  outline-offset: 4px;
 }

@@ -1,38 +1,57 @@
 ---
 import "../styles/global.css";
+import { BookOpen, ChartNoAxesCombined, ClipboardList } from "lucide-react";
 
 interface Props {
   title?: string;
+  description?: string;
 }
 
-const { title = "Diabetes Risk Assessment" } = Astro.props;
+const { title = "Diabetes Risk Assessment", description = "AI capstone: diabetes risk prediction with explainability and health coaching. For educational purposes only." } = Astro.props;
+const current = Astro.url.pathname.replace(/\/$/, "") || "/";
+const links = [
+  { href: "/", label: "Assess", Icon: ClipboardList },
+  { href: "/analysis", label: "Analysis", Icon: ChartNoAxesCombined },
+  { href: "/story", label: "Story", Icon: BookOpen },
+];
 ---
 
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="icon" href="/favicon.ico" />
+    <link rel="icon" href="/favicon.ico?v=2" sizes="16x16 32x32 48x48" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
     <meta name="viewport" content="width=device-width" />
     <meta name="generator" content={Astro.generator} />
-    <meta
-      name="description"
-      content="AI capstone: diabetes risk prediction with explainability and health coaching. For educational purposes only."
-    />
+    <meta name="description" content={description} />
     <title>{title}</title>
   </head>
-  <body class="min-h-screen bg-gray-50 font-sans text-gray-800 antialiased">
-    <nav class="max-w-6xl mx-auto px-8 pt-6 flex gap-5 text-sm font-medium">
-      <a href="/" class="text-brand hover:underline">Assess</a>
-      <a href="/analysis" class="text-brand hover:underline">Analysis</a>
-      <a href="/story" class="text-brand hover:underline">Story</a>
-    </nav>
+  <body class="min-h-screen font-sans text-ink antialiased">
+    <header class="border-b border-[#eae7f1] bg-white">
+      <nav aria-label="Main" class="max-w-6xl mx-auto flex items-center justify-between gap-3 px-5 sm:px-8">
+        <a href="/" aria-label="Diabetes Predictor home" class="flex items-center gap-2 text-lg font-semibold tracking-tight text-[#271d3e]">
+          <img src="/favicon.svg?v=2" width="36" height="36" alt="" />
+          <span class="hidden sm:inline">Diabetes Predictor</span>
+        </a>
+        <div class="flex gap-5 sm:gap-8">
+          {links.map(({ href, label, Icon }) => (
+            <a href={href} aria-current={href === current ? "page" : undefined}
+              class="flex h-16 sm:h-18 items-center gap-2 border-b-3 border-transparent pt-1 text-[0.95rem] font-semibold text-[#625b72] hover:text-brand-deep aria-[current]:border-brand-deep aria-[current]:text-brand-deep">
+              <Icon className="hidden sm:block" size={18} />{label}
+            </a>
+          ))}
+        </div>
+      </nav>
+    </header>
     <main class="max-w-6xl mx-auto">
       <slot />
     </main>
-    <footer class="max-w-6xl mx-auto px-8 py-8 text-xs text-gray-400">
-      Class XII AI capstone · SDG 3: Good Health and Wellbeing · For
-      education only. Not medical advice.
+    <footer class="max-w-6xl mx-auto px-5 sm:px-8 py-8 text-sm text-gray-600">
+      <div class="flex flex-wrap justify-between gap-2 border-t border-gray-200 pt-6">
+        <span>Class XII AI capstone · SDG 3: Good Health and Well-being</span>
+        <span>For education only. This tool cannot diagnose diabetes.</span>
+      </div>
     </footer>
   </body>
 </html>

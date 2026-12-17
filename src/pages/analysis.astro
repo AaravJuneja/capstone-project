@@ -1,232 +1,163 @@
 ---
 export const prerender = true;
 
+import { ArrowRight, ChevronDown, ClipboardList, Database, MessagesSquare, Network, SlidersHorizontal } from "lucide-react";
 import Layout from "../layouts/Layout.astro";
-import {
-  OutcomeBalance,
-  CorrChart,
-  AccuracyChart,
-} from "../components/AnalysisCharts.tsx";
+import ModelComparison from "../components/ModelComparison.astro";
+import ReportSources from "../components/ReportSources.astro";
 import stats from "../data/dataset-stats.json";
-import metrics from "../data/model-metrics.json";
+import { original, distinct } from "../data/model-metrics.json";
+import { FEATURES, sliderConfigs } from "../lib/metrics";
 
-const features = Object.entries(stats.features).map(([name, f]) => ({
-  name,
-  overall: f.overall,
-  diabetic: f.diabetic,
-  healthy: f.healthy,
-  corr: f.correlation_with_outcome,
-}));
-
-const corrRows = [...features]
-  .sort((a, b) => b.corr - a.corr)
-  .map((f) => ({ feature: f.name, corr: f.corr }));
-
-const accRows = metrics.models.map((m) => ({
-  model: m.name,
-  accuracy: m.accuracy,
-}));
+const measures = FEATURES.map((key) => ({
+  name: sliderConfigs[key].label, unit: sliderConfigs[key].unit, ...stats.features[key],
+})).sort((a, b) => b.correlation - a.correlation);
+const forest = distinct.models["Random forest"];
+const number = (n: number) => n.toLocaleString("en-US");
+const stages = [
+  {
+    Icon: ClipboardList,
+    title: "Problem and analytic approach",
+    text: "How can students and families make sense of a diabetes risk score? For SDG 3, Good Health and Well-being, we built an educational tool that shows how eight inputs influence a score. We used binary classification because the dataset has two possible outcomes.",
+  },
+  {
+    Icon: Database,
+    title: "Data requirements and collection",
+    text: `We needed numerical health measurements and a known label for each example. The Healthcare Diabetes Dataset contains ${number(stats.rows)} rows: ${number(stats.healthy)} labelled without diabetes (0) and ${stats.diabetic} with diabetes (1). A row ID identifies a record. It cannot tell us how many different people took part.`,
+  },
+  {
+    Icon: SlidersHorizontal,
+    title: "Data understanding and preparation",
+    text: `We excluded the ID and compared the eight inputs to find repeats. The original notebook set values below each input’s median to the median and capped high values at the 95th percentile. It calculated these limits across the whole file, including the test rows. We reproduced that run, then kept one row per profile and recalculated the limits using only training data. Both runs included zero placeholders when calculating limits.`,
+  },
+  {
+    Icon: Network,
+    title: "Modelling and evaluation",
+    text: `We compared a linear support vector machine (SVM), a decision tree and a random forest of 100 trees with a maximum depth of five. Both runs set aside 33% for testing with random seed 42. The original run used ${number(original.train)} training rows and ${original.test} test rows. The second used ${distinct.train} and ${distinct.test}. A single split cannot tell us how reliably these results will hold up elsewhere.`,
+  },
+  {
+    Icon: MessagesSquare,
+    title: "Deployment and feedback",
+    text: "The dashboard on Cloudflare Workers sends inputs to a FastAPI service on Render. The service uses the original random forest. To explain its score, it replaces one input at a time with the dataset mean and measures the change. Our next user test would ask students to explain the score in their own words. If they take it as a diagnosis, we need to revise the explanation and test it again.",
+  },
+];
 ---
 
-<Layout title="Analysis: Diabetes Capstone">
-  <div class="px-8 py-8 space-y-10">
-    <header>
-      <p class="text-xs font-semibold tracking-wide text-brand uppercase">
-        Unit 2 · Data Science Methodology (Rollins / IBM) · SDG 3
-      </p>
-      <h1 class="text-3xl font-bold mt-1">
-        Capstone Analysis, Step by Step
-      </h1>
-      <p class="text-sm text-gray-500 mt-2">
-        Every number below is computed from our dataset
-        (<code>{stats.source}</code>: {stats.rows} rows, {stats.diabetic}{" "}
-        diabetic / {stats.healthy} healthy).
+<Layout title="Model analysis | Diabetes Predictor" description="Compare three classifiers on the Healthcare Diabetes Dataset and see how repeated profiles affect test results.">
+  <article class="px-5 sm:px-8 pt-10 sm:pt-14 pb-4 text-ink">
+    <header class="mb-8">
+      <h1 class="text-4xl sm:text-5xl font-semibold tracking-tight">Model analysis</h1>
+      <p class="mt-4 text-lg text-muted max-w-[65ch]">
+        Can a model predict the diabetes label for an unfamiliar profile? We tested three models on {number(stats.rows)} records, then tested them again using only the {stats.distinct} distinct profiles.
       </p>
     </header>
 
-    <section class="bg-white p-6 rounded-xl border border-gray-100">
-      <h2 class="text-xl font-semibold mb-2">
-        1 · Business Understanding: from problem to approach
-      </h2>
-      <p class="text-sm text-gray-700">
-        <strong>Problem:</strong> diabetes is often detected late, after
-        complications set in. <strong>Users:</strong> individuals and families
-        who want an early, understandable risk signal from routine health
-        numbers. <strong>Goal:</strong> a predictive classifier (will this
-        profile look diabetic?) plus prescriptive coaching (what to do next),
-        aligned with <strong>SDG 3: Good Health and Wellbeing</strong>.
-        Analytic approach: binary classification on 8 numeric health features.
-      </p>
-    </section>
+    <ModelComparison />
 
-    <section class="bg-white p-6 rounded-xl border border-gray-100">
-      <h2 class="text-xl font-semibold mb-2">
-        2 · Data Requirements: 5W1H
-      </h2>
-      <p class="text-sm text-gray-700">
-        <strong>What:</strong> 8 inputs (Pregnancies, Glucose, BloodPressure,
-        SkinThickness, Insulin, BMI, DiabetesPedigreeFunction, Age) + Outcome
-        label. <strong>Where:</strong> structured CSV table.{" "}
-        <strong>How much:</strong> {stats.rows} labelled rows ({Math.round(
-          stats.diabetic_rate * 100,
-        )}% positive). Enough for classical ML, too small for deep learning.
-      </p>
-    </section>
-
-    <section class="bg-white p-6 rounded-xl border border-gray-100">
-      <h2 class="text-xl font-semibold mb-2">3 · Data Collection</h2>
-      <p class="text-sm text-gray-700 mb-4">
-        Secondary data: the Healthcare-Diabetes CSV (Pima style). Credible,
-        free to use for education. Ethics: anonymized rows, no names;
-        our app stores personal checkins only in the visitor's own browser.
-        Known bias: zeros in Glucose/BloodPressure/SkinThickness/Insulin/BMI
-        are missing value placeholders, not real measurements.
-      </p>
-      <OutcomeBalance
-        healthy={stats.healthy}
-        diabetic={stats.diabetic}
-        client:load
-      />
-    </section>
-
-    <section class="bg-white p-6 rounded-xl border border-gray-100">
-      <h2 class="text-xl font-semibold mb-2">4 · Data Understanding</h2>
-      <p class="text-sm text-gray-700 mb-4">
-        Glucose correlates strongest with the outcome ({stats.features.Glucose
-          .correlation_with_outcome}); diabetic medians sit clearly above
-        healthy medians on Glucose ({stats.features.Glucose.diabetic.median} vs{" "}
-        {stats.features.Glucose.healthy.median}), BMI (
-        {stats.features.BMI.diabetic.median} vs{" "}
-        {stats.features.BMI.healthy.median}) and Age (
-        {stats.features.Age.diabetic.median} vs{" "}
-        {stats.features.Age.healthy.median}).
-      </p>
-      <CorrChart rows={corrRows} client:load />
-      <div class="overflow-x-auto mt-6">
-        <table class="w-full text-xs">
+    <section class="my-10 sm:my-14 grid md:grid-cols-2 gap-7 md:gap-14">
+      <div>
+        <h2>Why the rankings changed</h2>
+        <p class="explanation">
+          The decision tree had the highest accuracy on the original split. With repeated profiles in both sets, a tree can get credit for recognising examples it has already seen.
+        </p>
+        <p class="explanation">
+          In the second run, we removed repeats and used only training data to set the limits for each input. The <strong>linear support vector machine (SVM)</strong> came out ahead. Both the sample and the preparation changed, so we can’t isolate the effect of repeats alone.
+        </p>
+      </div>
+      <div>
+        <h2>What the forest missed</h2>
+        <p class="explanation">
+          The dashboard uses the original random forest. When we retrained it on distinct profiles, it missed <strong>{forest.fn} of {forest.tp + forest.fn}</strong> test profiles labelled with diabetes.
+        </p>
+        <table class="matrix mt-4 w-full table-fixed border-separate border-spacing-1 text-center text-sm">
+          <caption class="sr-only">Random forest confusion matrix for distinct profiles</caption>
           <thead>
-            <tr class="text-left text-gray-500 border-b">
-              <th class="py-2 pr-3">Feature</th>
-              <th class="py-2 pr-3">Mean</th>
-              <th class="py-2 pr-3">Median</th>
-              <th class="py-2 pr-3">Diabetic median</th>
-              <th class="py-2 pr-3">Healthy median</th>
-              <th class="py-2 pr-3">Correlation</th>
-            </tr>
+            <tr><th scope="col" class="text-left">Actual label</th><th scope="col">Predicted no</th><th scope="col">Predicted yes</th></tr>
           </thead>
           <tbody>
-            {
-              features.map((f) => (
-                <tr class="border-b last:border-0">
-                  <td class="py-2 pr-3 font-medium">{f.name}</td>
-                  <td class="py-2 pr-3">{f.overall.mean}</td>
-                  <td class="py-2 pr-3">{f.overall.median}</td>
-                  <td class="py-2 pr-3">{f.diabetic.median}</td>
-                  <td class="py-2 pr-3">{f.healthy.median}</td>
-                  <td class="py-2 pr-3">{f.corr}</td>
-                </tr>
-              ))
-            }
+            <tr><th scope="row" class="text-left">No diabetes</th><td>{forest.tn}</td><td>{forest.fp}</td></tr>
+            <tr><th scope="row" class="text-left">Diabetes</th><td>{forest.fn}</td><td>{forest.tp}</td></tr>
           </tbody>
         </table>
       </div>
     </section>
 
-    <section class="bg-white p-6 rounded-xl border border-gray-100">
-      <h2 class="text-xl font-semibold mb-2">5 · Data Preparation</h2>
-      <p class="text-sm text-gray-700">
-        Dropped the <code>Id</code> column (identifier, not signal). Clipped
-        outliers to the 50th to 95th percentile band during training exploration.
-        Split {metrics.split.train} train / {metrics.split.test} test
-        (test_size={metrics.split.test_size}, random_state={
-          metrics.split.random_state
-        }). No scaling. Tree models do not need it.
+    <section class="border-y border-[#e4dfee] py-10 sm:py-14">
+      <h2>Which inputs stood out?</h2>
+      <p class="explanation max-w-[72ch]">
+        Glucose had the strongest link to the diabetes label. Pearson’s correlation measures how closely two values move together, from −1 to +1. A positive value means higher readings tended to appear with a diabetes label. It cannot establish cause.
       </p>
-    </section>
-
-    <section class="bg-white p-6 rounded-xl border border-gray-100">
-      <h2 class="text-xl font-semibold mb-2">6 · AI Modelling</h2>
-      <p class="text-sm text-gray-700 mb-4">
-        Trained SVM (linear), Decision Tree and Random Forest (
-        {metrics.models[2].params}). Deployed:{" "}
-        <strong>{metrics.deployed}</strong>: {metrics.deploy_reason}
-      </p>
-      <AccuracyChart rows={accRows} client:load />
-    </section>
-
-    <section class="bg-white p-6 rounded-xl border border-gray-100">
-      <h2 class="text-xl font-semibold mb-4">7 · Evaluation</h2>
-      <div class="grid md:grid-cols-2 gap-6">
-        {
-          metrics.models
-            .filter((m) => m.cm)
-            .map((m) => (
-              <div>
-                <h3 class="font-semibold text-sm mb-2">
-                  {m.name}: accuracy {m.accuracy}
-                </h3>
-                <table class="text-xs border">
-                  <thead>
-                    <tr class="bg-gray-50">
-                      <th class="px-3 py-1" />
-                      <th class="px-3 py-1">Pred 0</th>
-                      <th class="px-3 py-1">Pred 1</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr class="border-t">
-                      <td class="px-3 py-1 font-medium">True 0</td>
-                      <td class="px-3 py-1">{m.cm[0][0]}</td>
-                      <td class="px-3 py-1">{m.cm[0][1]}</td>
-                    </tr>
-                    <tr class="border-t">
-                      <td class="px-3 py-1 font-medium">True 1</td>
-                      <td class="px-3 py-1">{m.cm[1][0]}</td>
-                      <td class="px-3 py-1">{m.cm[1][1]}</td>
-                    </tr>
-                  </tbody>
-                </table>
-                <ul class="text-xs text-gray-600 mt-2 space-y-1">
-                  <li>
-                    Class 0: P {m.report["0"].precision} · R{" "}
-                    {m.report["0"].recall} · F1 {m.report["0"].f1}
-                  </li>
-                  <li>
-                    Class 1: P {m.report["1"].precision} · R{" "}
-                    {m.report["1"].recall} · F1 {m.report["1"].f1}
-                  </li>
-                </ul>
-              </div>
-            ))
-        }
+      <p class="lg:hidden mt-4 text-sm text-muted">Scroll across the table for averages and group medians.</p>
+      <div class="mt-4 overflow-auto" role="region" tabindex="0" aria-label="Input statistics">
+        <table class="inputs w-full text-right text-sm tabular-nums">
+          <caption class="sr-only">Statistics for distinct profiles, ordered by correlation with the diabetes label</caption>
+          <thead>
+            <tr>
+              <th scope="col" class="text-left">Input</th>
+              <th scope="col">Correlation</th>
+              <th scope="col">Records</th>
+              <th scope="col">Mean</th>
+              <th scope="col">Median</th>
+              <th scope="col">Median without<br />diabetes</th>
+              <th scope="col">Median with<br />diabetes</th>
+            </tr>
+          </thead>
+          <tbody>
+            {measures.map((m) => (
+              <tr>
+                <th scope="row" class="text-left">{m.name} <span class="text-muted font-normal">{m.unit}</span></th>
+                <td>
+                  <div class="flex items-center justify-end gap-3">
+                    <div class="w-20 sm:w-32" aria-hidden="true">
+                      <div class="h-2.5 rounded-r-sm bg-brand" style={{ width: `${m.correlation * 100}%` }} />
+                    </div>
+                    {m.correlation.toFixed(2)}
+                  </div>
+                </td>
+                <td>{m.n}</td><td>{m.mean}</td><td>{m.median}</td><td>{m.healthy}</td><td>{m.diabetic}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
-      <p class="text-sm text-gray-700 mt-4">
-        Read: the tree memorises the test split (96%). Classic overfit on
-        noisy tabular data, while SVM underfits the minority class (recall
-        0.46 on diabetics). The forest balances both, and its probability
-        output doubles as our risk score.
+      <p class="text-sm mt-4 text-muted max-w-[80ch]">
+        For this table we counted each profile once. We excluded zeros separately for glucose, blood pressure, skinfold thickness, insulin and BMI because they may represent missing readings. This left only {stats.features.Insulin.n} insulin readings.
       </p>
+      <a href="/story" class="inline-flex gap-2 items-center text-brand-deep font-semibold mt-5 hover:underline">
+        See the story behind one glucose reading <ArrowRight size={18} />
+      </a>
     </section>
 
-    <section class="bg-white p-6 rounded-xl border border-gray-100">
-      <h2 class="text-xl font-semibold mb-2">8 · Deployment</h2>
-      <p class="text-sm text-gray-700">
-        Static Astro frontend on a Cloudflare Worker serves this site. A
-        prediction API on Render scores each profile. Explanation bars show
-        why. An OpenRouter coach writes the action plan.
-      </p>
+    <section class="mt-10 sm:mt-14">
+      <h2>Data science methodology</h2>
+      <p class="explanation mb-6">How we applied the ten steps in Unit 2 of the CBSE Class XII AI handbook.</p>
+      {stages.map(({ Icon, title, text }) => (
+        <details class="group border-b border-[#e4dfee]">
+          <summary class="flex items-center gap-4 cursor-pointer py-5 font-semibold hover:text-brand-deep">
+            <Icon size={21} className="text-brand-deep shrink-0" />{title}
+            <ChevronDown size={18} className="ml-auto group-open:rotate-180 shrink-0" />
+          </summary>
+          <p class="ml-9 max-w-[75ch] text-muted leading-relaxed pb-6">{text}</p>
+        </details>
+      ))}
     </section>
-
-    <section class="bg-white p-6 rounded-xl border border-gray-100">
-      <h2 class="text-xl font-semibold mb-2">        9 and 10 · Feedback loop</h2>
-      <p class="text-sm text-gray-700">
-        The <a href="/" class="text-brand hover:underline">My Tracking</a>{" "}
-        tab closes the loop: routine per person checkins are scored against
-        the confirmed diabetic zone (bands plus centroid distance plus
-        risk slope). Drift toward the bad zone triggers early sign flags.
-        Deployment feedback that a single score predictor can never give.
-        Next iteration: retrain on volunteered (anonymised) checkins.
-      </p>
-    </section>
-  </div>
+    <ReportSources unit={2} />
+  </article>
 </Layout>
+
+<style>
+  h2 { font-size: clamp(1.5rem, 3vw, 1.85rem); font-weight: 600; letter-spacing: -0.03em; }
+  .explanation { color: var(--color-muted); line-height: 1.6; margin-top: .8rem; font-size: 1.0625rem; }
+  strong { color: var(--color-ink); font-weight: 600; }
+  th { font-weight: 600; }
+  .matrix td { padding-block: .6rem; background: #f0edf6; border-radius: .5rem; font-size: 1.125rem; }
+  .matrix tr:first-child td:first-of-type, .matrix tr:last-child td:last-of-type { background: #daf4ef; color: #085d54; }
+  .inputs :is(th, td) { padding: .8rem .7rem; white-space: nowrap; }
+  .inputs tr { border-bottom: 1px solid #eae7f1; }
+  .inputs th:first-child { position: sticky; left: 0; padding-left: 0; background: white; }
+  .inputs thead { color: var(--color-muted); }
+  @media (max-width: 50rem) {
+    .inputs th:first-child { min-width: 8rem; white-space: normal; }
+    .inputs th span { display: block; }
+  }
+</style>

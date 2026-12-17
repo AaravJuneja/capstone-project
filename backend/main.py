@@ -61,10 +61,6 @@ class PatientData(BaseModel):
     Age: int = Field(ge=21, le=100)
 
 
-def _proba(vec: list[float]) -> float:
-    return float(model.predict_proba(np.array([vec]))[0][1])
-
-
 @app.get("/")
 def root():
     return {"service": "capstone-predict", "model_loaded": model is not None}
@@ -80,13 +76,13 @@ def predict_risk(data: PatientData):
     if model is None:
         raise HTTPException(status_code=500, detail="Model file not found")
 
-    x = [float(getattr(data, f)) for f in FEATURES]
-    base = _proba(x)
-
-    contributions: dict[str, float] = {}
-    for i, f in enumerate(FEATURES):
-        alt = list(x)
-        alt[i] = MEANS[f]
-        contributions[f] = round(base - _proba(alt), 5)
+    inputs = [float(getattr(data, f)) for f in FEATURES]
+    profiles = np.tile(inputs, (len(FEATURES) + 1, 1))
+    np.fill_diagonal(profiles[1:], [MEANS[f] for f in FEATURES])
+    base, *alternatives = model.predict_proba(profiles)[:, 1].tolist()
+    contributions = {
+        feature: round(base - score, 5)
+        for feature, score in zip(FEATURES, alternatives, strict=True)
+    }
 
     return {"risk_score": base * 100, "contributions": contributions}

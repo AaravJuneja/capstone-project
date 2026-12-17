@@ -1,5 +1,5 @@
 {
-  "source": "confirmed-diabetes split (Outcome==1) of legacy/Healthcare-Diabetes.csv",
+  "source": "Rows with Outcome=1 in data/Healthcare-Diabetes.csv",
   "n_diabetic": 952,
   "n_healthy": 1816,
   "features": {

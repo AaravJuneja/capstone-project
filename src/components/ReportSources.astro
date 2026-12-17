@@ -1,0 +1,24 @@
+---
+import { ArrowUpRight } from "lucide-react";
+
+interface Props {
+  unit: 2 | 8;
+}
+
+const { unit } = Astro.props;
+const sources = [
+  ["Healthcare Diabetes Dataset by Nandita Pore", "https://www.kaggle.com/datasets/nanditapore/healthcare-diabetes"],
+  [`CBSE Class XII AI handbook, Unit ${unit}: ${unit === 2 ? "Data Science Methodology" : "Data Storytelling"}`, "https://cbseacademic.nic.in/web_material/Curriculum26/publication/srsec/AI_Student_HandbookXII.pdf"],
+];
+---
+
+<aside class="mt-12 text-sm text-muted">
+  <h2 class="mb-2 font-semibold text-ink">Sources</h2>
+  <ul class="space-y-2">
+    {sources.map(([title, href]) => (
+      <li><a class="underline underline-offset-4 decoration-brand-line hover:text-brand-deep" href={href}>
+        {title} <ArrowUpRight size={15} className="inline" />
+      </a></li>
+    ))}
+  </ul>
+</aside>

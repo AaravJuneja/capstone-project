@@ -23,7 +23,8 @@ export function uid(): string {
 }
 
 export function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
 
 export function loadStore(): Store {
@@ -43,13 +44,14 @@ export function saveStore(store: Store): void {
   localStorage.setItem(KEY, JSON.stringify(store));
 }
 
-function clampInputs(inputs: Partial<Record<string, number>>): Inputs | null {
+function validateInputs(inputs: Partial<Record<string, number>>): Inputs | null {
   const out = {} as Inputs;
   for (const f of FEATURES) {
     const v = Number(inputs[f]);
     if (!Number.isFinite(v)) return null;
     const cfg = sliderConfigs[f];
-    out[f] = Math.min(cfg.max, Math.max(cfg.min, v));
+    if (v < cfg.min || v > cfg.max) return null;
+    out[f] = v;
   }
   return out;
 }
@@ -104,11 +106,11 @@ export function parseReportCsv(text: string): ParseResult {
     }
     const partial: Partial<Record<string, number>> = {};
     headers.forEach((h, j) => {
-      if (h && h !== "date") partial[h] = Number(cells[j]);
+      if (h && h !== "date" && cells[j]) partial[h] = Number(cells[j]);
     });
-    const inputs = clampInputs(partial);
+    const inputs = validateInputs(partial);
     if (!inputs) {
-      errors.push(`Row ${i + 2}: non-numeric metric value. Skipped.`);
+      errors.push(`Row ${i + 2}: missing, non-numeric or out-of-range reading. Check the slider limits. Skipped.`);
       return;
     }
     rows.push({ date, inputs });

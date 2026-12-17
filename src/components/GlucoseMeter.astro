@@ -1,0 +1,54 @@
+---
+interface Props {
+  reading: number;
+}
+const { reading } = Astro.props;
+---
+
+<svg viewBox="0 0 440 380" fill="none" class="w-full max-w-[28rem] justify-self-center" aria-hidden="true">
+  <defs>
+    <linearGradient id="case" x2="0.8" y2="1">
+      <stop stop-color="white" /><stop offset=".55" stop-color="#fcfaff" /><stop offset="1" stop-color="#e2daf3" />
+    </linearGradient>
+    <linearGradient id="rim" x2="1" y2=".5">
+      <stop stop-color="#a495c9" /><stop offset=".25" stop-color="#d2c4eb" /><stop offset="1" stop-color="#8872ad" />
+    </linearGradient>
+    <linearGradient id="display" x2=".5" y2="1">
+      <stop stop-color="#30194e" /><stop offset="1" stop-color="#553581" />
+    </linearGradient>
+    <linearGradient id="drop" x2="1" y2="1">
+      <stop stop-color="#c88bfa" /><stop offset=".8" stop-color="#8339c8" />
+    </linearGradient>
+    <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%">
+      <feDropShadow dx="10" dy="15" stdDeviation="13" flood-color="#44227e" flood-opacity=".24" />
+    </filter>
+  </defs>
+  <circle cx="225" cy="190" r="153" fill="#e4d2f8" />
+  <circle cx="225" cy="190" r="173" stroke="#b995df" stroke-width="2" stroke-dasharray="2 8" />
+  <g transform="rotate(14 225 190)" filter="url(#shadow)">
+    <rect x="209" y="265" width="32" height="93" rx="5" fill="#9c86bf" />
+    <rect x="208" y="264" width="31" height="91" rx="4" fill="white" />
+    <path d="M208 319h31v21h-31z" fill="#9ee5d7" />
+    <path d="M224 344v11" stroke="#bba5d9" stroke-width="5" />
+    <rect x="128" y="43" width="198" height="248" rx="55" fill="url(#rim)" />
+    <rect x="122" y="35" width="198" height="246" rx="55" fill="url(#case)" stroke="white" stroke-width="2" />
+    <rect x="137" y="50" width="168" height="156" rx="41" fill="url(#display)" stroke="#ddcfed" stroke-width="3" />
+    <path d="M155 93q0-24 24-24h84q24 0 24 24v20l-132 34z" fill="white" opacity=".045" />
+    <path d="M182 91c0 8-12 8-12 0q0-3 6-11 6 8 6 11" fill="#abf3de" />
+    <rect x="252" y="83" width="17" height="9" rx="2" stroke="#d5c1fa" stroke-width="1.5" />
+    <path d="M272 86v3m-17-1.5h10" stroke="#d5c1fa" stroke-width="3" />
+    <g text-anchor="middle" font-weight="600" fill="white">
+      <text x="221" y="154" font-size="71" letter-spacing="-3">{reading}</text>
+      <text x="221" y="181" font-size="17" fill="#e8ddff">mg/dL</text>
+    </g>
+    <rect x="165" y="222" width="112" height="36" rx="18" fill="#dcd2f0" />
+    <circle cx="221" cy="240" r="24" fill="url(#rim)" />
+    <circle cx="220" cy="238" r="22" fill="url(#drop)" />
+    <path d="M212 238h5l3-6 3 12 3-6h4" stroke="white" stroke-width="2" stroke-linejoin="round" />
+    <path d="M185 236l-4 4 4 4m72-8 4 4-4 4" stroke="#705496" stroke-width="2.5" stroke-linecap="round" />
+  </g>
+  <g transform="translate(354 202) rotate(12)" filter="url(#shadow)">
+    <path d="M0 0C-12 26-35 43-35 65a35 35 0 0 0 70 0C35 43 12 26 0 0" fill="url(#drop)" />
+    <path d="M-22 69q1 11 13 16" stroke="#edceff" stroke-linecap="round" stroke-width="5" />
+  </g>
+</svg>

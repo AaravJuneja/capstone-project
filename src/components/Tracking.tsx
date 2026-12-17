@@ -1,441 +1,240 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { ChartLine, ChevronDown, Download, Save, Trash2, Upload, UserPlus } from "lucide-react";
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { FEATURES, sliderConfigs, type Checkin, type Inputs, type Person } from "../lib/metrics";
+import { assess, bandHits, distGap, riskSlope, statusClass, statusLabel } from "../lib/risk";
 import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  ReferenceLine,
-} from "recharts";
-import { UserPlus, Save, Upload, Download, Trash2 } from "lucide-react";
-import type { Checkin, Inputs, Person } from "../lib/metrics";
-import {
-  assess,
-  bandHits,
-  distGap,
-  riskSlope,
-  statusClass,
-  statusLabel,
-} from "../lib/risk";
-import {
-  download,
-  loadStore,
-  parseReportCsv,
-  saveSelected,
-  saveStore,
-  today,
-  uid,
-  csvTemplate,
+  csvTemplate, download, exportCsv, loadSelected, loadStore, parseReportCsv,
+  saveSelected, saveStore, today, uid, type Store,
 } from "../lib/store";
 
 interface Props {
   inputs: Inputs;
   risk: number | null;
+  unavailable: boolean;
 }
 
-export default function Tracking({ inputs, risk }: Props) {
-  const [persons, setPersons] = useState<Person[]>([]);
-  const [checkins, setCheckins] = useState<Checkin[]>([]);
-  const [selectedId, setSelectedId] = useState<string>("");
-  const [newName, setNewName] = useState("");
-  const [date, setDate] = useState(today());
-  const [notice, setNotice] = useState<string | null>(null);
-  const [importErrors, setImportErrors] = useState<string[]>([]);
+function checkin(personId: string, date: string, inputs: Inputs, risk: number | null): Checkin {
+  return { id: uid(), personId, date, inputs, risk, bandHits: bandHits(inputs).count, distGap: distGap(inputs) };
+}
 
-  useEffect(() => {
-    const s = loadStore();
-    setPersons(s.persons);
-    setCheckins(s.checkins);
-    if (s.persons.length > 0) setSelectedId(s.persons[0].id);
-  }, []);
+function formatDate(date: string) {
+  return new Date(`${date}T00:00:00`).toLocaleDateString("en-GB", {
+    day: "numeric", month: "short", year: "numeric",
+  });
+}
 
-  useEffect(() => {
-    saveSelected(selectedId);
-  }, [selectedId]);
-
-  const persist = (p: Person[], c: Checkin[]) => {
-    setPersons(p);
-    setCheckins(c);
-    saveStore({ persons: p, checkins: c });
-  };
-
-  const mine = useMemo(
-    () =>
-      checkins
-        .filter((c) => c.personId === selectedId)
-        .sort((a, b) => a.date.localeCompare(b.date)),
-    [checkins, selectedId],
+function ScoreHistory({ readings }: { readings: Checkin[] }) {
+  const scored = readings.filter((reading) => reading.risk !== null);
+  const slope = riskSlope(scored.map((c) => c.risk));
+  return (
+    <section className="panel">
+      <h2 className="flex items-center gap-2"><ChartLine size={22} className="text-brand-deep" />Score history</h2>
+      {scored.length === 0 ? (
+        <p className="text-muted mt-3">Save a scored check-in to start your chart.</p>
+      ) : (
+        <>
+          <p className="text-muted mt-2">
+            {slope === null ? "Save another scored check-in to see a trend." : (
+              `Average change: ${slope > 0 ? "+" : ""}${slope} percentage points per check-in across the last ${Math.min(5, scored.length)} scores.`
+            )}
+          </p>
+          <div className="h-56 mt-6">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={scored} margin={{ left: 0, right: 20, top: 6 }}>
+                <CartesianGrid stroke="#eae5f1" vertical={false} />
+                <XAxis dataKey="date" tickFormatter={(date) => formatDate(date).slice(0, -5)}
+                  minTickGap={30} tick={{ fontSize: 12, fill: "#59536b" }} axisLine={false} tickLine={false} />
+                <YAxis domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} unit="%" width={42}
+                  tick={{ fontSize: 12, fill: "#59536b" }} axisLine={false} tickLine={false} />
+                <Tooltip labelFormatter={(date) => formatDate(String(date))}
+                  formatter={(value) => [`${Number(value).toFixed(1)}%`, "Model score"]} />
+                <Line dataKey="risk" stroke="#7e3fb8" strokeWidth={3} dot={{ r: 4, fill: "white" }} isAnimationActive={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+          <p className="text-sm text-muted">Each point is one scored check-in, in date order. Changes reflect the model’s inputs.</p>
+        </>
+      )}
+    </section>
   );
+}
 
-  const selected = persons.find((p) => p.id === selectedId);
-  const latest = mine[mine.length - 1];
-  const slope = useMemo(() => riskSlope(mine.map((c) => c.risk)), [mine]);
+export default function Tracking({ inputs, risk, unavailable }: Props) {
+  const [store, setStore] = useState(loadStore);
+  const [selectedId, setSelectedId] = useState(loadSelected);
+  const [name, setName] = useState("");
+  const [date, setDate] = useState(today);
+  const [notice, setNotice] = useState("");
+  const [errors, setErrors] = useState<string[]>([]);
+  const selected = store.persons.find((p) => p.id === selectedId);
+  const mine = useMemo(() => store.checkins.filter((c) => c.personId === selectedId)
+    .sort((a, b) => a.date.localeCompare(b.date)), [store, selectedId]);
 
-  const current = useMemo(() => {
-    const { count } = bandHits(inputs);
-    const gap = distGap(inputs);
-    return { hits: count, gap, status: assess(risk, count, gap) };
-  }, [inputs, risk]);
+  function select(id: string) {
+    setSelectedId(id);
+    saveSelected(id);
+    setNotice("");
+    setErrors([]);
+  }
 
-  const addPerson = () => {
-    const name = newName.trim();
-    if (!name) return;
-    const p: Person = { id: uid(), name, createdAt: new Date().toISOString() };
-    const next = [...persons, p];
-    persist(next, checkins);
-    setSelectedId(p.id);
-    setNewName("");
-  };
+  function persist(next: Store, message: string) {
+    try {
+      saveStore(next);
+    } catch {
+      setNotice("Couldn’t save changes. Check your browser’s storage settings and available space.");
+      return false;
+    }
+    setStore(next);
+    setNotice(message);
+    setErrors([]);
+    return true;
+  }
 
-  const removePerson = () => {
-    if (!selectedId) return;
-    persist(
-      persons.filter((p) => p.id !== selectedId),
-      checkins.filter((c) => c.personId !== selectedId),
-    );
-    setSelectedId("");
-  };
+  function addProfile() {
+    if (!name.trim()) return;
+    const person: Person = { id: uid(), name: name.trim(), createdAt: new Date().toISOString() };
+    if (persist({ ...store, persons: [...store.persons, person] }, "")) {
+      select(person.id);
+      setName("");
+    }
+  }
 
-  const saveCheckin = () => {
-    if (!selectedId) {
-      setNotice("Create a profile first.");
+  function removeProfile() {
+    if (!selected || !confirm(`Delete ${selected.name} and all their check-ins from this browser?`)) return;
+    const persons = store.persons.filter((p) => p.id !== selectedId);
+    const checkins = store.checkins.filter((c) => c.personId !== selectedId);
+    if (persist({ persons, checkins }, "")) select("");
+  }
+
+  function save() {
+    if (!selected || risk === null || !date) return;
+    const next = checkin(selected.id, date, inputs, risk);
+    persist({ ...store, checkins: [...store.checkins, next] }, `Saved ${selected.name}’s check-in for ${formatDate(date)}.`);
+  }
+
+  async function importFile(file: File) {
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      setErrors(["Couldn’t read the file. Select a CSV file and try again."]);
       return;
     }
-    const { count } = bandHits(inputs);
-    const gap = distGap(inputs);
-    const c: Checkin = {
-      id: uid(),
-      personId: selectedId,
-      date,
-      inputs: { ...inputs },
-      risk,
-      bandHits: count,
-      distGap: gap,
-    };
-    persist(persons, [...checkins, c]);
-    setNotice(`Saved checkin for ${date}.`);
-  };
-
-  const removeCheckin = (id: string) => {
-    persist(persons, checkins.filter((c) => c.id !== id));
-  };
-
-  const onFile = async (file: File) => {
-    if (!selectedId) {
-      setNotice("Create a profile first.");
-      return;
-    }
-    const text = await file.text();
     const { rows, errors } = parseReportCsv(text);
-    setImportErrors(errors);
-    if (rows.length === 0) {
-      setNotice("No valid rows found in that file.");
-      return;
-    }
-    const fresh: Checkin[] = rows.map((r) => {
-      const { count } = bandHits(r.inputs);
-      const gap = distGap(r.inputs);
-      return {
-        id: uid(),
-        personId: selectedId,
-        date: r.date,
-        inputs: r.inputs,
-        risk: null,
-        bandHits: count,
-        distGap: gap,
-      };
-    });
-    persist(persons, [...checkins, ...fresh]);
-    setNotice(
-      `Imported ${fresh.length} rows without live risk. Move the sliders to a matching reading and save for a scored checkin.`,
-    );
-  };
-
-  const chartData = mine.map((c) => ({
-    date: c.date.slice(5),
-    fullDate: c.date,
-    risk: c.risk,
-    status: assess(c.risk, c.bandHits, c.distGap),
-  }));
+    const imported = rows.map((row) => checkin(selectedId, row.date, row.inputs, null));
+    if (imported.length) {
+      persist({ ...store, checkins: [...store.checkins, ...imported] },
+        `Imported ${imported.length} ${imported.length === 1 ? "reading" : "readings"} without scores.`);
+    } else setNotice("");
+    setErrors(errors);
+  }
 
   return (
-    <div className="space-y-8">
-      <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-        <h2 className="text-xl font-semibold mb-1">Personal Profiling</h2>
-        <p className="text-sm text-gray-500 mb-4">
-          Routine checkins per person. History stays in this browser. No
-          account and no fees. Export anytime for your records.
-        </p>
-        <div className="flex flex-wrap gap-2 items-center">
-          <select
-            value={selectedId}
-            onChange={(e) => setSelectedId(e.target.value)}
-            className="px-3 py-2 border border-gray-200 rounded-lg text-sm"
-          >
-            <option value="">Select profile…</option>
-            {persons.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <input
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="New person name"
-            className="px-3 py-2 border border-gray-200 rounded-lg text-sm"
-          />
-          <button
-            onClick={addPerson}
-            className="px-3 py-2 bg-brand hover:bg-brand-deep text-white rounded-lg text-sm font-medium flex items-center gap-1"
-          >
-            <UserPlus size={16} /> Add
-          </button>
-          {selected && (
-            <button
-              onClick={removePerson}
-              className="px-3 py-2 border border-red-200 text-red-600 rounded-lg text-sm font-medium flex items-center gap-1"
-            >
-              <Trash2 size={16} /> Delete profile
-            </button>
+    <div className="space-y-6">
+      <section className="panel">
+        <h2>Profiles</h2>
+        <p className="text-muted mt-2">Use a nickname to keep readings together. Check-ins are saved in this browser. Export a CSV to keep a copy of your readings.</p>
+        <div className="flex flex-wrap gap-4 justify-between mt-5">
+          {store.persons.length > 0 && (
+            <div className="flex items-center gap-3 flex-wrap min-w-0">
+              <select value={selectedId} onChange={(e) => select(e.target.value)} aria-label="Current profile">
+                <option value="">Select a profile</option>
+                {store.persons.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              {selected && <button onClick={removeProfile} className="inline-flex gap-2 items-center text-red-800 text-sm hover:underline">
+                <Trash2 size={16} />Delete profile
+              </button>}
+            </div>
           )}
+          <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); addProfile(); }}>
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)} maxLength={48}
+              placeholder="New profile nickname" aria-label="New profile nickname" required />
+            <button className="primary" disabled={!name.trim()}><UserPlus size={17} />Add profile</button>
+          </form>
         </div>
-        {notice && <p className="text-sm text-brand-deep mt-3">{notice}</p>}
-      </div>
-
+      </section>
+      {notice && <p role="status" className="text-brand-deep font-semibold">{notice}</p>}
       {selected && (
         <>
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-            <h3 className="text-lg font-semibold mb-1">
-              Save current sliders as a checkin
-            </h3>
-            <p className="text-sm text-gray-500 mb-4">
-              Current reading:{" "}
-              <span className="font-bold text-brand">
-                {risk !== null ? `${risk.toFixed(1)}%` : "--%"}
-              </span>{" "}
-              ·{" "}
-              <span
-                className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusClass[current.status]}`}
-              >
-                {statusLabel[current.status]}
-              </span>{" "}
-              · {current.hits}/8 metrics in the diabetic zone · gap{" "}
-              {current.gap}
-            </p>
-            <div className="flex flex-wrap gap-2 items-center">
-              <input
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="px-3 py-2 border border-gray-200 rounded-lg text-sm"
-              />
-              <button
-                onClick={saveCheckin}
-                className="px-4 py-2 bg-brand hover:bg-brand-deep text-white rounded-lg text-sm font-medium flex items-center gap-1"
-              >
-                <Save size={16} /> Save checkin for {selected.name}
-              </button>
-            </div>
-          </div>
-
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-            <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-              <h3 className="text-lg font-semibold">
-                Trajectory for {selected.name}
-                {mine.length > 0 && (
-                  <span className="text-sm font-normal text-gray-500 ml-2">
-                    {mine.length} checkins
-                    {slope !== null &&
-                      ` · trend ${slope > 0 ? "+" : ""}${slope}% per checkin`}
-                  </span>
+          <section className="rounded-3xl bg-brand-soft p-5 sm:p-7 flex flex-wrap items-center justify-between gap-5">
+            <div>
+              <h2>New check-in for {selected.name}</h2>
+              <p className="text-muted mt-2">
+                {risk === null ? (unavailable ? "Return to Risk Assessment to retry scoring." : "Waiting for the current score…") : (
+                  <>Save the current slider settings and model score of <strong className="text-brand-deep font-semibold">{risk.toFixed(1)}%</strong>.</>
                 )}
-              </h3>
-              <div className="flex gap-2">
-                <label className="px-3 py-2 border border-gray-200 rounded-lg text-sm font-medium cursor-pointer flex items-center gap-1">
-                  <Upload size={16} /> Upload report CSV
-                  <input
-                    type="file"
-                    accept=".csv,text/csv"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void onFile(f);
-                      e.target.value = "";
-                    }}
-                  />
+              </p>
+            </div>
+            <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); save(); }}>
+              <input type="date" aria-label="Check-in date" value={date} onChange={(e) => setDate(e.target.value)} required />
+              <button className="primary" disabled={risk === null || !date}><Save size={17} />Save check-in</button>
+            </form>
+          </section>
+          <ScoreHistory readings={mine} />
+          <section className="panel">
+            <div className="flex flex-wrap justify-between gap-4 items-center">
+              <h2>Saved readings ({mine.length})</h2>
+              <div className="flex flex-wrap gap-2">
+                <label className="secondary cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-brand-deep">
+                  <Upload size={16} />Import CSV
+                  <input type="file" className="sr-only" accept=".csv,text/csv" onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void importFile(file);
+                    e.target.value = "";
+                  }} />
                 </label>
-                <button
-                  onClick={() => download("template.csv", csvTemplate())}
-                  className="px-3 py-2 border border-gray-200 rounded-lg text-sm font-medium"
-                >
-                  Template
-                </button>
-                <button
-                  onClick={() =>
-                    mine.length > 0 &&
-                    download(`${selected.name}-checkins.csv`, exportCsv(mine))
-                  }
-                  disabled={mine.length === 0}
-                  className="px-3 py-2 border border-gray-200 rounded-lg text-sm font-medium flex items-center gap-1 disabled:opacity-50"
-                >
-                  <Download size={16} /> Export
+                <button className="secondary" onClick={() => download("template.csv", csvTemplate())}>Template</button>
+                <button className="secondary" disabled={!mine.length} onClick={() => download(`${selected.name}-checkins.csv`, exportCsv(mine))}>
+                  <Download size={16} />Export CSV
                 </button>
               </div>
             </div>
-
-            {importErrors.length > 0 && (
-              <ul className="text-sm text-red-600 mb-4 list-disc ml-5">
-                {importErrors.map((e, i) => (
-                  <li key={i}>{e}</li>
-                ))}
+            <p className="text-muted text-sm mt-3">CSV files include dates and measurements only. Imported readings don’t receive an automatic score.</p>
+            {errors.length > 0 && <ul role="alert" className="mt-4 text-sm text-red-800">
+              {errors.map((msg, i) => <li key={i}>{msg}</li>)}
+            </ul>}
+            {mine.length === 0 ? <p className="mt-5">Save a check-in above or download the template to import past readings.</p> : (
+              <ul className="mt-5 divide-y divide-[#e4dfee]">
+                {[...mine].reverse().map((c) => {
+                  const status = assess(c.risk, c.bandHits, c.distGap);
+                  return (
+                    <li key={c.id} className="flex items-start gap-2 py-2">
+                      <details className="flex-1 group">
+                        <summary className="flex gap-2 items-center py-2 cursor-pointer text-sm sm:text-base">
+                          <ChevronDown size={16} className="shrink-0 group-open:rotate-180" />
+                          <span>{formatDate(c.date)}</span>
+                          <span className="ml-auto font-semibold">{c.risk === null ? "Unscored" : `${c.risk.toFixed(1)}%`}</span>
+                        </summary>
+                        <dl className="grid sm:grid-cols-2 gap-x-8 gap-y-2 py-4 text-sm">
+                          {FEATURES.map((key) => <div key={key} className="flex justify-between gap-2">
+                            <dt className="text-muted">{sliderConfigs[key].label}</dt>
+                            <dd>{c.inputs[key]} {sliderConfigs[key].unit}</dd>
+                          </div>)}
+                        </dl>
+                        <p className="text-sm text-muted mb-3 leading-relaxed">
+                          <span className={`inline-block mr-2 px-2 rounded-md font-semibold ${statusClass[status]}`}>{statusLabel[status]}</span>
+                          {c.bandHits} of 8 measurements reached the median for records labelled with diabetes. Distance difference: {c.distGap}.
+                        </p>
+                      </details>
+                      <button className="text-muted p-2 hover:text-red-800" aria-label={`Delete reading for ${formatDate(c.date)}`}
+                        onClick={() => {
+                          if (confirm(`Delete the reading for ${formatDate(c.date)}?`)) {
+                            persist({ ...store, checkins: store.checkins.filter((item) => item.id !== c.id) }, "Reading deleted.");
+                          }
+                        }}><Trash2 size={18} /></button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
-
-            {mine.length === 0 ? (
-              <p className="text-sm text-gray-500">
-                No checkins yet. Save the sliders above or upload a report
-                CSV with columns: date, Pregnancies, Glucose, BloodPressure,
-                SkinThickness, Insulin, BMI, DiabetesPedigreeFunction, Age.
-              </p>
-            ) : (
-              <>
-                <div className="h-64 w-full mb-6">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={chartData} margin={{ left: -10 }}>
-                      <XAxis dataKey="date" tick={{ fontSize: 12 }} />
-                      <YAxis
-                        domain={[0, 100]}
-                        tick={{ fontSize: 12 }}
-                        label={{
-                          value: "risk %",
-                          angle: -90,
-                          fontSize: 12,
-                        }}
-                      />
-                      <Tooltip
-                        labelFormatter={(_, payload) =>
-                          payload?.[0]?.payload?.fullDate ?? ""
-                        }
-                      />
-                      <ReferenceLine
-                        y={60}
-                        stroke="#ef4444"
-                        strokeDasharray="4 4"
-                        label={{ value: "bad zone", fontSize: 11 }}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="risk"
-                        stroke="#2563eb"
-                        strokeWidth={2}
-                        connectNulls
-                        dot={(props: {
-                          cx?: number;
-                          cy?: number;
-                          payload?: { status?: string };
-                        }) => {
-                          const color =
-                            props.payload?.status === "warning"
-                              ? "#ef4444"
-                              : props.payload?.status === "watch"
-                                ? "#eab308"
-                                : "#22c55e";
-                          return (
-                            <circle
-                              cx={props.cx}
-                              cy={props.cy}
-                              r={4}
-                              fill={color}
-                            />
-                          );
-                        }}
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-
-                {latest && (
-                  <div className="mb-4 text-sm">
-                    Latest ({latest.date}):{" "}
-                    <span className="font-bold">
-                      {latest.risk !== null
-                        ? `${latest.risk.toFixed(1)}%`
-                        : "no live risk"}
-                    </span>{" "}
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusClass[assess(latest.risk, latest.bandHits, latest.distGap)]}`}
-                    >
-                      {
-                        statusLabel[
-                          assess(latest.risk, latest.bandHits, latest.distGap)
-                        ]
-                      }
-                    </span>{" "}
-                    <span className="text-gray-500">
-                      · {latest.bandHits}/8 in diabetic zone · gap{" "}
-                      {latest.distGap}
-                    </span>
-                  </div>
-                )}
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="text-left text-gray-500 border-b">
-                        <th className="py-2 pr-4">Date</th>
-                        <th className="py-2 pr-4">Risk</th>
-                        <th className="py-2 pr-4">Status</th>
-                        <th className="py-2 pr-4">Bad zone metrics</th>
-                        <th className="py-2 pr-4">Gap</th>
-                        <th className="py-2"></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[...mine].reverse().map((c) => {
-                        const s = assess(c.risk, c.bandHits, c.distGap);
-                        return (
-                          <tr key={c.id} className="border-b last:border-0">
-                            <td className="py-2 pr-4">{c.date}</td>
-                            <td className="py-2 pr-4 font-medium">
-                              {c.risk !== null ? `${c.risk.toFixed(1)}%` : "--"}
-                            </td>
-                            <td className="py-2 pr-4">
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusClass[s]}`}
-                              >
-                                {statusLabel[s]}
-                              </span>
-                            </td>
-                            <td className="py-2 pr-4">{c.bandHits}/8</td>
-                            <td className="py-2 pr-4">{c.distGap}</td>
-                            <td className="py-2 text-right">
-                              <button
-                                onClick={() => removeCheckin(c.id)}
-                                className="text-red-500 hover:text-red-700"
-                                aria-label="Delete checkin"
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </div>
+            {mine.length > 0 && <details className="mt-4 text-sm text-muted max-w-[74ch]">
+              <summary className="font-semibold text-brand-deep cursor-pointer">How do tracking flags work?</summary>
+              <p className="mt-2">Flags use the score when available, the number of measurements at or above the diabetes group’s medians, and the difference in distance to the two groups’ averages. A negative difference means the profile is closer to the diabetes group.</p>
+              <p className="mt-2">These comparisons use the original dataset, including repeated records and missing values recorded as zero. They are experimental and can’t identify early signs of illness.</p>
+            </details>}
+          </section>
         </>
-      )}
-
-      {persons.length === 0 && (
-        <p className="text-sm text-gray-500">
-          Start by adding a profile above, for example yourself or a family
-          member you track routinely.
-        </p>
       )}
     </div>
   );

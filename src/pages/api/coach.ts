@@ -43,24 +43,22 @@ export const POST: APIRoute = async (context) => {
   }
 
   const trendLine = trend
-    ? `Recent checkins show this: ${trend}. `
+    ? `Recent check-ins: ${trend} `
     : "";
   const system =
     "You are a warm and professional health coach. " +
     "Write in a plain human voice that a friend would use. " +
-    "Never use em dashes or en dashes or hyphens or Oxford commas. " +
-    "Avoid flowery phrasing and avoid robotic lists. " +
-    "Reply with raw HTML only, using h3 and p and ul and li and strong tags. " +
-    "Do not use code fences. " +
-    "End with a short medical disclaimer inside a small tag.";
+    "Give exactly three short, practical general wellness tips. Put each tip on its own line. " +
+    "Use plain text only. Omit numbering, bullets, titles, HTML and Markdown. " +
+    "Do not diagnose, prescribe treatment, interpret the score as a probability of future illness or set medical targets.";
   const user =
     `The user shared these health numbers. ` +
     `Age ${patient.Age}. ` +
     `BMI ${patient.BMI}. ` +
     `Glucose ${patient.Glucose}. ` +
-    `Blood pressure ${patient.BloodPressure}. ` +
+    `Diastolic pressure ${patient.BloodPressure} mm Hg. ` +
     trendLine +
-    `Our model predicts about a ${risk_score} percent chance of developing diabetes. ` +
+    `The educational model score is ${risk_score} out of 100. ` +
     `Give 3 friendly and practical lifestyle tips that support general wellness. ` +
     `These tips are for education only and are not medical advice.`;
 
@@ -104,16 +102,14 @@ export const POST: APIRoute = async (context) => {
       choices?: { message?: { content?: string } }[];
     };
     const text = data.choices?.[0]?.message?.content ?? "";
-    const clean = text
-      .replace(/^```html\s*/i, "")
-      .replace(/^```\s*/, "")
-      .replace(/\s*```$/, "")
-      .trim();
-    if (!clean) {
+    const tips = text.split(/\r?\n/)
+      .map((line) => line.trim().replace(/^(?:\d+[.)]|[-*•])\s+/, ""))
+      .filter(Boolean);
+    if (tips.length !== 3) {
       lastStatus = 502;
       continue;
     }
-    return Response.json({ coach_advice: clean, model });
+    return Response.json({ coach_advice: tips.join("\n"), model });
   }
 
   return Response.json(

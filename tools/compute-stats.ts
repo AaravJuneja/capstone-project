@@ -1,23 +1,11 @@
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { FEATURES, type Feature } from "../src/lib/metrics";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const csvPath = join(root, "legacy", "Healthcare-Diabetes.csv");
+const csvPath = join(root, "data", "Healthcare-Diabetes.csv");
 const outDir = join(root, "src", "data");
-
-const FEATURES = [
-  "Pregnancies",
-  "Glucose",
-  "BloodPressure",
-  "SkinThickness",
-  "Insulin",
-  "BMI",
-  "DiabetesPedigreeFunction",
-  "Age",
-] as const;
-
-type Feature = (typeof FEATURES)[number];
 
 const raw = await Bun.file(csvPath).text();
 const lines = raw.trim().split("\n");
@@ -59,14 +47,10 @@ function stats(vals: number[]) {
   const variance =
     vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length;
   return {
-    n: vals.length,
     mean: round2(mean),
     std: round2(Math.sqrt(variance)),
-    min: sorted[0],
-    p25: round2(quantile(sorted, 0.25)),
     median: round2(quantile(sorted, 0.5)),
     p75: round2(quantile(sorted, 0.75)),
-    max: sorted[sorted.length - 1],
   };
 }
 
@@ -87,9 +71,20 @@ function pearson(xs: number[], ys: number[]) {
 
 const diabetic = rows.filter((r) => r.Outcome === 1);
 const healthy = rows.filter((r) => r.Outcome === 0);
-const outcomes = rows.map((r) => r.Outcome);
+const profiles = new Map<string, Row>();
+for (const row of rows) {
+  const key = FEATURES.map((f) => row[f]).join(",");
+  const previous = profiles.get(key);
+  if (previous && previous.Outcome !== row.Outcome) {
+    throw new Error("Identical profiles have different outcome labels");
+  }
+  profiles.set(key, row);
+}
+const distinct = [...profiles.values()];
+const missingZeros = new Set<Feature>(["Glucose", "BloodPressure", "SkinThickness", "Insulin", "BMI"]);
 
 const features: Record<string, unknown> = {};
+const means: Partial<Record<Feature, number>> = {};
 const badRegionFeatures: Record<string, unknown> = {};
 const diabeticCentroid: number[] = [];
 const healthyCentroid: number[] = [];
@@ -102,12 +97,19 @@ for (const f of FEATURES) {
   const sAll = stats(all);
   const sD = stats(d);
   const sH = stats(h);
+  const observed = distinct.filter((r) => !missingZeros.has(f) || r[f] !== 0);
+  const values = observed.map((r) => r[f]);
+  const { mean, median } = stats(values);
   features[f] = {
-    overall: sAll,
-    diabetic: sD,
-    healthy: sH,
-    correlation_with_outcome: round2(pearson(all, outcomes)),
+    n: observed.length,
+    mean,
+    median,
+    diabetic: stats(observed.filter((r) => r.Outcome === 1).map((r) => r[f])).median,
+    healthy: stats(observed.filter((r) => r.Outcome === 0).map((r) => r[f])).median,
+    correlation: round2(pearson(values, observed.map((r) => r.Outcome))),
   };
+
+  means[f] = sAll.mean;
   badRegionFeatures[f] = {
     bad_min: sD.median,
     diabetic_median: sD.median,
@@ -120,17 +122,25 @@ for (const f of FEATURES) {
   stds.push(sAll.std || 1);
 }
 
+const reading = 125;
+const matching = distinct.filter((r) => r.Glucose === reading).sort((a, b) => a.Age - b.Age);
+const ages = (outcome: number) => matching.filter((r) => r.Outcome === outcome).map((r) => r.Age);
 const datasetStats = {
-  source: "legacy/Healthcare-Diabetes.csv",
   rows: rows.length,
   diabetic: diabetic.length,
   healthy: healthy.length,
-  diabetic_rate: round2(diabetic.length / rows.length),
+  distinct: distinct.length,
+  example: {
+    reading,
+    rows: rows.filter((r) => r.Glucose === reading).length,
+    withDiabetes: ages(1),
+    withoutDiabetes: ages(0),
+  },
   features,
 };
 
 const badRegion = {
-  source: "confirmed-diabetes split (Outcome==1) of legacy/Healthcare-Diabetes.csv",
+  source: "Rows with Outcome=1 in data/Healthcare-Diabetes.csv",
   n_diabetic: diabetic.length,
   n_healthy: healthy.length,
   features: badRegionFeatures,
@@ -146,9 +156,6 @@ mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, "dataset-stats.json"), JSON.stringify(datasetStats, null, 2) + "\n");
 writeFileSync(join(outDir, "bad-region.json"), JSON.stringify(badRegion, null, 2) + "\n");
 
-const means = Object.fromEntries(
-  FEATURES.map((f) => [f, (features[f] as { overall: { mean: number } }).overall.mean]),
-);
 writeFileSync(join(root, "backend", "means.json"), JSON.stringify(means, null, 2) + "\n");
 
 console.log(`rows=${rows.length} diabetic=${diabetic.length} healthy=${healthy.length}`);

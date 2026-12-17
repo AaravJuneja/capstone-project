@@ -64,15 +64,15 @@ export function riskSlope(risks: (number | null)[]): number | null {
 }
 
 export const statusLabel: Record<Status, string> = {
-  safe: "On track",
-  watch: "Early sign",
-  warning: "Bad zone",
+  safe: "No flag",
+  watch: "Watch",
+  warning: "Review",
 };
 
 export const statusClass: Record<Status, string> = {
-  safe: "bg-green-100 text-green-800",
-  watch: "bg-yellow-100 text-yellow-800",
-  warning: "bg-red-100 text-red-800",
+  safe: "bg-teal-50 text-teal-800",
+  watch: "bg-amber-50 text-amber-900",
+  warning: "bg-rose-50 text-rose-800",
 };
 
 const moveThreshold: Record<Feature, number> = {
@@ -95,18 +95,15 @@ export function summarizeHistory(checkins: Checkin[]): string | null {
   const last = sorted[sorted.length - 1];
   const scored = sorted.filter((c) => c.risk !== null);
   const parts = [
-    `Profile has ${sorted.length} checkin${sorted.length === 1 ? "" : "s"} from ${first.date} to ${last.date}.`,
+    `Profile has ${sorted.length} check-in${sorted.length === 1 ? "" : "s"} from ${first.date} to ${last.date}.`,
   ];
   if (scored.length >= 2) {
     parts.push(
-      `Risk moved from ${neat(scored[0].risk as number)} to ${neat(scored[scored.length - 1].risk as number)}.`,
+      `The model score moved from ${neat(scored[0].risk as number)} to ${neat(scored[scored.length - 1].risk as number)}.`,
     );
   } else {
-    parts.push(`No scored risk trend yet.`);
+    parts.push(`No score trend yet.`);
   }
-  parts.push(
-    `Zone hits moved from ${first.bandHits} to ${last.bandHits} of 8.`,
-  );
   const movers: string[] = [];
   for (const f of FEATURES) {
     const delta = last.inputs[f] - first.inputs[f];

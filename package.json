@@ -12,7 +12,7 @@
     "astro": "astro",
     "deploy": "cf deploy",
     "data": "bun tools/compute-stats.ts",
-    "train": "python3 tools/train-metrics.py",
+    "train": "uv run --project backend --frozen python tools/train-metrics.py",
     "generate-types": "cf workers types"
   },
   "dependencies": {

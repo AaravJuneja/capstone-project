@@ -1,0 +1,93 @@
+---
+import { original, distinct } from "../data/model-metrics.json";
+
+type Counts = (typeof original.models)["Random forest"];
+const measures = [
+  { name: "Accuracy", hint: "How often did the prediction match the recorded label?", score: ({ tn, fp, fn, tp }: Counts) => (tp + tn) / (tn + fp + fn + tp) },
+  { name: "Precision", hint: "Of the profiles flagged by the model, how many had a diabetes label?", score: ({ tp, fp }: Counts) => tp / (tp + fp) },
+  { name: "Recall", hint: "Of the profiles labelled with diabetes, how many did the model flag?", score: ({ tp, fn }: Counts) => tp / (tp + fn) },
+  { name: "F1", hint: "F1 combines precision and recall. A low value for either one pulls the score down.", score: ({ tp, fp, fn }: Counts) => (2 * tp) / (2 * tp + fp + fn) },
+];
+const names = Object.keys(original.models) as (keyof typeof original.models)[];
+const splits = [
+  { ...original, label: "Original split", color: "#8243bb" },
+  { ...distinct, label: "Distinct profiles", color: "#10867e" },
+];
+
+const columns = 46;
+const rows = Math.ceil(original.test / columns);
+const area = (n: number) => {
+  const height = Math.floor(n / columns);
+  return `M0 0 H${columns} V${height} H${n % columns} v1 H0 Z`;
+};
+---
+
+<section class="grid lg:grid-cols-[1.75fr_1fr] rounded-3xl border border-[#e4dfee] overflow-hidden">
+  <div class="p-5 sm:p-9">
+    <h2 class="text-2xl font-semibold tracking-tight">Model comparison</h2>
+    <fieldset class="mt-4 min-w-0">
+      <legend class="sr-only">Evaluation metric</legend>
+      <div class="flex flex-wrap">
+        {measures.map(({ name, hint, score }, i) => (
+          <>
+            <label class="cursor-pointer text-center grow sm:grow-0 rounded-lg py-2 sm:px-4 text-sm font-semibold text-muted hover:bg-brand-mist has-checked:bg-brand-soft has-checked:text-brand-deep has-focus-visible:outline-2 has-focus-visible:outline-brand-deep">
+              <input class="sr-only" type="radio" name="metric" checked={i === 0} value={name} />
+              {name}
+            </label>
+            <div class="plot order-last basis-full">
+              <p class="mt-4 text-muted">{hint}</p>
+              <div class="my-6 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted" aria-hidden="true">
+                {splits.map(({ label, color }) => (
+                  <span class="flex gap-2 items-center"><span class="size-3 rounded-sm" style={{ background: color }} />{label}</span>
+                ))}
+              </div>
+              <dl class="space-y-5">
+                {names.map((model) => (
+                  <div class="grid sm:grid-cols-[8rem_1fr] items-center gap-1.5">
+                    <dt class="font-semibold">{model}</dt>
+                    <dd class="space-y-1.5">
+                      {splits.map(({ models, label, color }) => {
+                        const value = `${(100 * score(models[model])).toFixed(1)}%`;
+                        return <div class="flex items-center gap-3 text-right font-semibold text-sm tabular-nums">
+                          <span class="sr-only">{name}, {label}: </span>
+                          <div class="flex-1 bg-[#f3f1f7] rounded-r-sm">
+                            <div class="h-3.5 rounded-r-sm" style={{ width: value, background: color }} />
+                          </div>
+                          <span class="w-12">{value}</span>
+                        </div>;
+                      })}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </>
+        ))}
+      </div>
+    </fieldset>
+  </div>
+  <aside class="bg-[#38205a] text-white p-6 sm:p-9 flex flex-col justify-center">
+    <h3 class="text-xl font-semibold">Training and test overlap</h3>
+    <svg viewBox={`0 0 ${columns} ${rows}`} aria-hidden="true" class="w-full max-w-96 my-6">
+      <defs>
+        {[["all", "#796196"], ["seen", "#dab2ff"]].map(([id, color]) => (
+          <pattern id={id} patternUnits="userSpaceOnUse" width="1" height="1">
+            <circle cx=".5" cy=".5" r=".34" fill={color} />
+          </pattern>
+        ))}
+      </defs>
+      <path d={area(original.test)} fill="url(#all)" />
+      <path d={area(original.matches)} fill="url(#seen)" />
+    </svg>
+    <p class="text-[#e9dff5] leading-relaxed">
+      <strong class="block text-white text-4xl tracking-tight mb-2">{original.matches} of {original.test}</strong>
+      test records matched a training record on all eight inputs. Each bright dot marks one match.
+    </p>
+  </aside>
+</section>
+
+<style>
+  label:not(:has(:checked)) + .plot {
+    display: none;
+  }
+</style>
