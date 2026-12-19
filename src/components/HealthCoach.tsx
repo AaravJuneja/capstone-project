@@ -49,8 +49,10 @@ export default function HealthCoach({ inputs, score }: Props) {
         signal: controller.signal,
       });
       if (!response.ok) throw new Error();
-      const { coach_advice } = await response.json();
-      if (!coach_advice?.trim()) throw new Error();
+      const payload: unknown = await response.json();
+      if (!payload || typeof payload !== "object" || !("coach_advice" in payload)) throw new Error();
+      const { coach_advice } = payload;
+      if (typeof coach_advice !== "string" || !coach_advice.trim()) throw new Error();
       if (!controller.signal.aborted) setTips(coach_advice.trim().split(/\n+/));
     } catch {
       if (!controller.signal.aborted || controller.signal.reason === "timeout") setError(true);

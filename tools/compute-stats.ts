@@ -1,13 +1,14 @@
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { file } from "bun";
 import { FEATURES, type Feature } from "../src/lib/metrics";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const csvPath = join(root, "data", "Healthcare-Diabetes.csv");
 const outDir = join(root, "src", "data");
 
-const raw = await Bun.file(csvPath).text();
+const raw = await file(csvPath).text();
 const lines = raw.trim().split("\n");
 const header = lines[0].split(",");
 const idx: Record<string, number> = Object.fromEntries(

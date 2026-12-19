@@ -1,12 +1,14 @@
 {
   "extends": "astro/tsconfigs/strict",
+  "contentMappers": [{ "package": "@astrojs/ts-content-mapper", "extensions": [".astro"] }],
   "include": [
     ".astro/types.d.ts",
     "**/*",
-    "./worker-configuration.d.ts"
+    ".cloudflare/types/index.d.ts"
   ],
   "exclude": [
-    "dist"
+    "dist",
+    "legacy"
   ],
   "compilerOptions": {
     "jsx": "react-jsx",
